@@ -3,6 +3,8 @@ local CONFIG_PATH = noctalia.expandPath("~/.config/umbriel/config.toml")
 local TMP_CONFIG_PATH = noctalia.expandPath("~/.config/umbriel/.config.toml.tmp")
 local PLUGIN_DIR = (type(noctalia.pluginDir) == "function" and noctalia.pluginDir()) or noctalia.pluginDir or ""
 local DATA_DIR = (type(noctalia.pluginDataDir) == "function" and noctalia.pluginDataDir()) or "/tmp"
+local MIRROR_BIN_LOCAL = noctalia.expandPath("~/.local/bin/umbriel-mirror")
+local MIRROR_BIN_PLUGIN = (PLUGIN_DIR ~= "" and (PLUGIN_DIR .. "/umbriel-mirror")) or nil
 local MIRROR_SCRIPT = (PLUGIN_DIR ~= "" and (PLUGIN_DIR .. "/overlay_mirror.py")) or "overlay_mirror.py"
 local MIRROR_STATE = DATA_DIR .. "/bmc-mirror.state"
 
@@ -34,10 +36,16 @@ local function readInternalBrightness()
 	local cur = blActualPath and tonumber(noctalia.readFile(blActualPath) or "")
 	return cur and math.floor((cur / blMax) * 100 + 0.5) or nil
 end
+local function resolveMirrorCmd()
+	if noctalia.fileExists(MIRROR_BIN_LOCAL) then return { MIRROR_BIN_LOCAL } end
+	if MIRROR_BIN_PLUGIN and noctalia.fileExists(MIRROR_BIN_PLUGIN) then return { MIRROR_BIN_PLUGIN } end
+	if noctalia.commandExists("python3") and noctalia.fileExists(MIRROR_SCRIPT) then return { "python3", MIRROR_SCRIPT } end
+	return nil
+end
 local function syncMirrorState()
 	local pid, src = logic.parseMirrorState(noctalia.readFile(MIRROR_STATE))
 	local cmd = pid and src and noctalia.readFile("/proc/" .. tostring(pid) .. "/cmdline")
-	if cmd and string.find(cmd, "overlay_mirror.py", 1, true) then mirrorActive, mirrorSource = true, src else mirrorActive, mirrorSource = false, nil end
+	if cmd and (string.find(cmd, "umbriel-mirror", 1, true) or string.find(cmd, "overlay_mirror.py", 1, true)) then mirrorActive, mirrorSource = true, src else mirrorActive, mirrorSource = false, nil end
 end
 local function probeExternalBrightness(conn)
 	if not ddcAvailable or brightnessMap[conn] ~= nil then return end
@@ -131,23 +139,31 @@ local function pushBrightness(conn, val, isFinal)
 		noctalia.runAsync({ "noctalia", "msg", "brightness-set", conn, tostring(val) })
 	else ddcPendingConn, ddcPendingVal = conn, val; flushExternalBrightness() end
 end
+local function mirrorArgv(cmd, extra, list)
+	local argv = {}
+	for i = 1, #cmd do argv[#argv + 1] = cmd[i] end
+	for i = 1, #extra do argv[#argv + 1] = extra[i] end
+	for i = 1, #list do argv[#argv + 1] = list[i] end
+	return argv
+end
 local function setDisplayMode(mode, explicitSource)
 	if #monitors < 2 then return end
+	local cmd = resolveMirrorCmd(); mirrorAvailable = cmd ~= nil
 	if mode == "extend" then
 		if not mirrorActive then return end
 		mirrorActive, mirrorSource, statusMsg = false, nil, ""; render()
-		local argv = { "python3", MIRROR_SCRIPT, "--stop", "--state", MIRROR_STATE }
-		for i = 1, #monitors do argv[#argv + 1] = monitors[i].name end; noctalia.runAsync(argv); return
+		if not cmd then return end
+		local names = {}; for i = 1, #monitors do names[i] = monitors[i].name end
+		noctalia.runAsync(mirrorArgv(cmd, { "--stop", "--state", MIRROR_STATE }, names)); return
 	end
 	if mirrorActive and (not explicitSource or explicitSource == mirrorSource) then return end
-	if not mirrorAvailable then noctalia.notifyError("Better Monitor Control", "python3 or overlay_mirror.py is missing"); return end
+	if not cmd then noctalia.notifyError("Better Monitor Control", "Mirror backend missing (umbriel-mirror or python3 + overlay_mirror.py)"); return end
 	local src = findMonitor(explicitSource or selectedName) or monitors[1]
 	if not src then return end
 	local _, targets = logic.mirrorIsolationPositions(monitors, src.name)
 	if #targets == 0 then return end
 	mirrorActive, mirrorSource, statusMsg = true, src.name, ""; render(); panel.close()
-	local argv = { "python3", MIRROR_SCRIPT, "--state", MIRROR_STATE, src.name }
-	for i = 1, #targets do argv[#argv + 1] = targets[i] end; noctalia.runAsync(argv)
+	noctalia.runAsync(mirrorArgv(cmd, { "--state", MIRROR_STATE, src.name }, targets))
 end
 local function applyDrop(dragName, target)
 	if busy or #monitors < 2 then return end
@@ -256,7 +272,8 @@ render = function()
 end
 
 function onOpen()
-	if not toolsChecked then ddcAvailable = noctalia.commandExists("ddcutil"); mirrorAvailable = noctalia.commandExists("python3") and noctalia.fileExists(MIRROR_SCRIPT); toolsChecked = ddcAvailable and mirrorAvailable end
+	if not toolsChecked then ddcAvailable = noctalia.commandExists("ddcutil"); toolsChecked = ddcAvailable end
+	mirrorAvailable = resolveMirrorCmd() ~= nil
 	statusMsg = ""; local autoSelect = not preserveSelectionOnOpen; preserveSelectionOnOpen = false
 	refreshOutputs(autoSelect); render()
 	if not outputSubId and noctalia.compositor and noctalia.compositor.subscribe then

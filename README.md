@@ -11,7 +11,7 @@ A better way to configure displays on the **Umbriel** Wayland compositor with No
 - **Per-monitor refresh rate presets:** Reads supported refresh rates for the active resolution from `umbriel outputs` and shows them as a 1-row button bar.
 - **Unified internal and external brightness:** Reads laptop sysfs backlight (`/sys/class/backlight/*`) directly, and controls external displays via per-bus `ddcutil` (`--bus <N>`) with cached bus detection and write coalescing so dragging the slider does not flood the I2C bus.
 - **Drag-and-drop layout:** Arrange displays left, right, above, below, or swap them. Directional drop zones ignore redundant no-op drops and lift the dragged card while moving.
-- **Zero-copy Extend / Mirror mode (`OVERLAY` parity):** Switch between Extend and Mirror with an adaptive `Source → Mirrored` preview where clicking a target display switches the mirror source. Uses a self-contained zero-copy Wayland `OVERLAY` mirror (`overlay_mirror.py` via `ext-image-copy-capture-v1`, `zwlr-layer-shell-v1`, and DMA-BUF direct scanout with automatic `wl_shm` fallback) so both displays stay 100% identical across Workspace Overview (`Super+W`), Spread Overview, panels, notifications, lockscreen, cursor, fractional scales, and mismatched aspect ratios—with zero extra window rules and zero workspace disruption.
+- **Zero-copy Extend / Mirror mode (`OVERLAY` parity):** Switch between Extend and Mirror with an adaptive `Source → Mirrored` preview where clicking a target display switches the mirror source. Uses a self-contained zero-copy Wayland `OVERLAY` mirror (via `ext-image-copy-capture-v1`, `zwlr-layer-shell-v1`, and DMA-BUF direct scanout with automatic `wl_shm` fallback) so both displays stay 100% identical across Workspace Overview (`Super+W`), Spread Overview, panels, notifications, lockscreen, cursor, fractional scales, and mismatched aspect ratios—with zero extra window rules and zero workspace disruption. Works out of the box with Python (`overlay_mirror.py`) and auto-switches to the optional native C11 binary (`overlay_mirror.c`) if compiled.
 - **Event-driven live updates:** Subscribes to Umbriel's `outputs` stream only while the panel is open (0% CPU when idle, no polling), auto-selects the monitor where the panel is opened, and follows Noctalia's active theme and `shell.corner_radius_scale`.
 
 ## Plugin
@@ -31,7 +31,14 @@ A better way to configure displays on the **Umbriel** Wayland compositor with No
   echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf
   sudo usermod -aG i2c "$USER"
   ```
-- **`python3`** (standard on Linux; used by the bundled `overlay_mirror.py` helper for zero-copy `OVERLAY` Mirror mode, with optional `libgbm.so.1` for hardware Direct Scanout and automatic `wl_shm` fallback).
+- **Mirror mode backend** (both provide identical zero-copy DMA-BUF Direct Scanout via `libgbm.so.1` + automatic `wl_shm` fallback):
+  - **Option 1 (Default — Zero-setup Python):** Uses the bundled `overlay_mirror.py` with standard `python3` out of the box. No compilation or extra packages needed.
+  - **Option 2 (Optional — Native C11 backend for lower RAM & instant startup):** Compile the single-file, zero-external-header `overlay_mirror.c` with any C compiler (no `libwayland-dev`, no `libgbm-dev`, no root needed):
+    ```sh
+    mkdir -p ~/.local/bin
+    cc -O2 -o ~/.local/bin/umbriel-mirror /path/to/better-monitor-control/overlay_mirror.c -ldl
+    ```
+    The plugin automatically detects `~/.local/bin/umbriel-mirror` (or `<pluginDir>/umbriel-mirror`) and prefers it over `overlay_mirror.py` with no config changes needed. Remove `~/.local/bin/umbriel-mirror` at any time to fall back to Python.
 
 ## Usage
 
@@ -67,7 +74,7 @@ noctalia msg plugin 1kaye/better-monitor-control:panel all brightness <0-100>
   - `umbriel config validate -c ~/.config/umbriel/.config.toml.tmp` — validates config before applying.
   - `noctalia msg brightness-set <connector> <0-100>` — adjusts internal laptop backlight.
   - `ddcutil detect --brief`, `ddcutil [--bus N] getvcp 10 --brief`, `ddcutil [--bus N] setvcp 10 <0-100> --noverify` — reads and sets external monitor brightness.
-  - `python3 overlay_mirror.py [--stop] --state <path> ...` — runs the zero-copy Wayland `OVERLAY` mirror daemon, isolates mirrored targets at runtime (`umbriel config set/unset output.<name>.position`), guards focus/layers via `umbriel subscribe outputs,layers`, and restores Extend positions cleanly on stop or hotplug.
+  - `~/.local/bin/umbriel-mirror` (if installed) or `python3 overlay_mirror.py` with `[--stop] --state <path> ...` — runs the zero-copy Wayland `OVERLAY` mirror daemon, isolates mirrored targets at runtime (`umbriel config set/unset output.<name>.position`), guards focus/layers via `umbriel subscribe outputs,layers`, and restores Extend positions cleanly on stop or hotplug.
   - `sh -c "sleep 0.15 && noctalia msg panel-close ... && noctalia msg panel-open ..."` — re-centers the floating panel after scale changes on the panel's output.
 - **No network access:** The plugin makes zero network requests.
 - **Mirror mode persistence:** Mirror mode is a runtime Wayland overlay and resets to Extend after reboot; changing scaling while mirroring updates only `scale` in `config.toml` without overwriting your saved Extend positions.

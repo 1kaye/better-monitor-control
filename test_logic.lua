@@ -928,15 +928,23 @@ suite("8. Historical Bug & Manifest/Panel Static Invariants (H2..H9)", function(
 	check(panelSrc:find("umbriel", 1, true) and panelSrc:find("validate", 1, true) and panelSrc:find("renameFile", 1, true), "H8: validate + atomic rename")
 	check(panelSrc:find("onDragEnd", 1, true) and panelSrc:find("brightnessMap", 1, true), "H2: nil onDragEnd fallback")
 	check(panelSrc:find("minWidth", 1, true) and panelSrc:find("ui.spacer", 1, true) and panelSrc:find("liftFromLayout", 1, true), "H3: DnD spacer/minWidth/liftFromLayout")
-	check(panelSrc:find("overlay_mirror.py", 1, true), "H9: wired to OVERLAY mirror daemon")
+	check(panelSrc:find("overlay_mirror.py", 1, true), "H9: wired to Python OVERLAY mirror fallback")
+	check(panelSrc:find("umbriel-mirror", 1, true), "H9: wired to native C11 OVERLAY mirror auto-detection")
 	check(not panelSrc:find("workspace%-switch"), "H9: removed hardcoded workspace-5/workspace-1 hacks")
 	check(not panelSrc:find("pgrep", 1, true), "Perf: eliminated pgrep spawn in refreshOutputs")
 
-	-- overlay_mirror.py exists and implements OVERLAY layer (layer=3, exclusive_zone=-1) + ext_image_copy_capture
+	-- Both OVERLAY mirror backends exist and implement OVERLAY layer + ext_image_copy_capture
 	local mirrorSrc = readAll(SCRIPT_DIR .. "/overlay_mirror.py")
 	check(mirrorSrc ~= nil, "overlay_mirror.py readable")
-	check(mirrorSrc:find("zwlr_layer_shell_v1", 1, true), "H9: uses wlr-layer-shell OVERLAY")
-	check(mirrorSrc:find("ext_image_copy_capture_manager_v1", 1, true), "H9: uses ext_image_copy_capture_v1")
+	check(mirrorSrc:find("zwlr_layer_shell_v1", 1, true), "H9: Python backend uses wlr-layer-shell OVERLAY")
+	check(mirrorSrc:find("ext_image_copy_capture_manager_v1", 1, true), "H9: Python backend uses ext_image_copy_capture_v1")
+
+	local mirrorCSrc = readAll(SCRIPT_DIR .. "/overlay_mirror.c")
+	check(mirrorCSrc ~= nil, "overlay_mirror.c readable")
+	check(mirrorCSrc:find("zwlr_layer_shell_v1", 1, true), "H9: C11 backend uses wlr-layer-shell OVERLAY")
+	check(mirrorCSrc:find("ext_image_copy_capture_manager_v1", 1, true), "H9: C11 backend uses ext_image_copy_capture_v1")
+	check(mirrorCSrc:find("libgbm.so.1", 1, true), "H9: C11 backend loads libgbm.so.1 dynamically")
+	check(mirrorCSrc:find("memfd_create", 1, true), "H9: C11 backend includes wl_shm memfd fallback")
 end)
 
 --------------------------------------------------------------------------------
