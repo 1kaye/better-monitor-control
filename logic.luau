@@ -246,10 +246,8 @@ function M.parseOutputRates(stdout)
 	local result, len, pos = {}, #stdout, 1
 	while pos <= len do
 		local mHit = find(stdout, "Modes:", pos, true); if not mHit then break end
-		local mNl, hs = find(stdout, "\n", mHit, true) or (len + 1), pos
-		if (byte(stdout, hs) or 0) <= 32 then
-			hs = mHit; while hs > pos do local nl = lineStart(stdout, hs, pos) - 1; if (byte(stdout, nl + 1) or 0) > 32 then hs = nl + 1; break end; hs = nl end
-		end
+		local mNl, hs = find(stdout, "\n", mHit, true) or (len + 1), mHit
+		while hs > pos do local nl = lineStart(stdout, hs, pos) - 1; if (byte(stdout, nl + 1) or 0) > 32 then hs = nl + 1; break end; hs = nl end
 		local nextM, blank = find(stdout, "Modes:", mNl + 1, true), find(stdout, "\n\n", mNl, true)
 		local hasBlank = blank and (not nextM or blank < nextM)
 		local blockEnd = hasBlank and blank or (nextM and (nextM - 1) or len)
@@ -257,27 +255,24 @@ function M.parseOutputRates(stdout)
 			local sp = hs; while sp < mHit and byte(stdout, sp) > 32 do sp = sp + 1 end
 			local name, curHit = sub(stdout, hs, sp - 1), find(stdout, "current", mNl + 1, true)
 			if curHit and curHit <= blockEnd and (hasBlank or sameBlock(stdout, mNl, curHit)) then
-				local ls = find(stdout, "\n", max(mNl, curHit - 48), true)
-				while ls do local n2 = find(stdout, "\n", ls + 1, true); if not n2 or n2 >= curHit then break end; ls = n2 end
-				if ls then
-					local res, curHzStr = sub(stdout, ls + 1, curHit):match("^%s*(%d+x%d+)%s*@%s*([%d%.]+)%s*Hz")
-					local curHz = curHzStr and tonumber(curHzStr)
-					if res and curHz then
-						local seenHz, rates, mp, rlen = {}, {}, mNl + 1, #res
-						while mp <= blockEnd do
-							local hit = find(stdout, res, mp, true)
-							if not hit or hit > blockEnd or (not hasBlank and not sameBlock(stdout, mp - 1, hit)) then break end
-							local pb = hit > 1 and byte(stdout, hit - 1) or 10
-							if pb == 32 or pb == 9 or pb == 10 then
-								local a = skipWs(stdout, hit + rlen, blockEnd)
-								local hEnd = (a <= blockEnd and byte(stdout, a) == 64) and find(stdout, "Hz", a + 1, true)
-								local hz = (hEnd and hEnd <= blockEnd) and tonumber(sub(stdout, a + 1, hEnd - 1))
-								if hz then hz = round(hz); if not seenHz[hz] then seenHz[hz] = true; rates[#rates + 1] = hz end end
-								mp = (hEnd or hit) + 2
-							else mp = hit + rlen end
-						end
-						sort(rates); result[name] = { res = res, currentHz = round(curHz), rates = rates }
+				local ls = lineStart(stdout, curHit, mNl + 1)
+				local res, curHzStr = sub(stdout, ls, curHit):match("^%s*(%d+x%d+)%s*@%s*([%d%.]+)%s*Hz")
+				local curHz = curHzStr and tonumber(curHzStr)
+				if res and curHz then
+					local seenHz, rates, mp, rlen = {}, {}, mNl + 1, #res
+					while mp <= blockEnd do
+						local hit = find(stdout, res, mp, true)
+						if not hit or hit > blockEnd or (not hasBlank and not sameBlock(stdout, mp - 1, hit)) then break end
+						local pb = hit > 1 and byte(stdout, hit - 1) or 10
+						if pb == 32 or pb == 9 or pb == 10 then
+							local a = skipWs(stdout, hit + rlen, blockEnd)
+							local hEnd = (a <= blockEnd and byte(stdout, a) == 64) and find(stdout, "Hz", a + 1, true)
+							local hz = (hEnd and hEnd <= blockEnd) and tonumber(sub(stdout, a + 1, hEnd - 1))
+							if hz then hz = round(hz); if not seenHz[hz] then seenHz[hz] = true; rates[#rates + 1] = hz end end
+							mp = (hEnd or hit) + 2
+						else mp = hit + rlen end
 					end
+					sort(rates); result[name] = { res = res, currentHz = round(curHz), rates = rates }
 				end
 			end
 		end
